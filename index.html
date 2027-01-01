@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đặt lịch xe</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+/* Bố cục: dải tuần + ô chức năng như cổng sinh viên, một cột, nền tối */
+:root{--bg:#121213;--card:#1a1a1c;--tile:#232326;--line:#36363b;--fg:#fff;--muted:#b4bdcc;--blue:#1f6fe0;--blue-soft:#8dbbff;--red:#ff8a80;color-scheme:dark}
+html{font-size:18px}
+html.big{font-size:22px}
+body{background:var(--bg);color:var(--fg);font:1rem/1.5 "Be Vietnam Pro",system-ui,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:720px;margin:0 auto;padding-block:20px 40px;display:flex;flex-direction:column;gap:18px}
+h1{font-size:1.5rem;margin:0}h2{font-size:1.25rem;margin:0 0 12px}p{margin:0}
+.muted{color:var(--muted)}
+button,input,a.btn{font:inherit;color:var(--fg)}
+button,a.btn{cursor:pointer;border:2px solid var(--line);background:var(--tile);border-radius:14px;min-height:56px;padding:8px 14px;font-weight:600}
+a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+:focus-visible{outline:3px solid #ffd54a;outline-offset:2px}
+button:disabled{opacity:.35;cursor:not-allowed}
+button[aria-pressed=true],.primary{background:var(--blue)!important;border-color:var(--blue-soft)!important}
+.primary{font-size:1.2rem;min-height:68px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.week button{padding:8px 0;border-radius:12px;line-height:1.3;font-size:.85rem;min-height:76px}
+.week b{display:block;font-size:1.25rem}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.tiles button{min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;position:relative}
+svg{width:42px;height:42px;stroke:var(--blue-soft);stroke-width:2;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.badge{position:absolute;top:8px;right:10px;background:#d93025;border-radius:20px;min-width:30px;padding:0 7px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.cal button{min-height:50px;padding:0;border-radius:10px}
+.nav{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(5.2rem,1fr));gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input{width:100%;box-sizing:border-box;background:var(--bg);border:2px solid var(--line);border-radius:12px;min-height:56px;padding:8px 12px}
+.stack{display:flex;flex-direction:column;gap:12px}
+.err{color:var(--red);font-weight:600}
+.danger{color:var(--red)}
+main.wide{max-width:1200px}
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;table-layout:fixed;width:100%;min-width:880px;font-size:.85rem}
+th,td{border:1px solid var(--line);vertical-align:top;padding:4px;height:56px}
+th:first-child{width:62px;color:var(--muted);position:sticky;left:0;background:var(--bg)}
+thead th{height:auto}
+th.now{color:var(--blue-soft)}
+td button{display:block;width:100%;text-align:left;font-weight:400;padding:8px;margin-bottom:4px;border-radius:8px;background:#1f2633;border-left:4px solid var(--blue-soft);overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const $app=document.getElementById('app');
+const KEY='datxe-demo';
+let list=[],big=false;
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s){list=s.list||[];big=!!s.big}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({list,big}))}catch(e){}};
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const at=(d,t)=>new Date(d+'T'+t+':00');
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const DOW=['CN','T2','T3','T4','T5','T6','T7'];
+const nice=d=>{const x=at(d,'00:00');return (x.getDay()?'Thứ '+(x.getDay()+1):'Chủ nhật')+', '+pad(x.getDate())+'/'+pad(x.getMonth()+1)+'/'+x.getFullYear()};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const icon=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const REM=[[15,'15 phút'],[30,'30 phút'],[60,'1 tiếng'],[1440,'1 ngày']];
+const blank=()=>({date:'',time:'',from:'',to:'',name:'',phone:'',rem:30});
+let week=0,sel=null,view='home',f=blank(),month=today(),done=null,err='',asking=null;
+
+function go(v){view=v;err='';asking=null;render();scrollTo(0,0)}
+const back=()=>`<button data-go="home">← Về trang chính</button>`;
+const remText=m=>REM.find(r=>r[0]===m)[1];
+
+function home(){
+ const t=today(),mon=new Date(t);mon.setDate(t.getDate()-(t.getDay()+6)%7);
+ let w='';
+ for(let i=0;i<7;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);const k=iso(d),has=list.some(b=>b.date===k);
+  w+=`<button data-day="${k}" ${d<t?'disabled':''} aria-pressed="${k===iso(t)}" aria-label="${nice(k)}${has?', có lịch xe':''}">${DOW[d.getDay()]}<b>${d.getDate()}</b>${has?'●':'&nbsp;'}</button>`}
+ const next=list.filter(b=>at(b.date,b.time)>new Date())[0];
+ return `<header><h1>Đặt lịch xe</h1><p class="muted">Tháng ${t.getMonth()+1}, ${t.getFullYear()} · Chạm vào ngày để đặt xe</p></header>
+ <div class="week">${w}</div>
+ ${next?`<div class="card"><p class="muted">Chuyến sắp tới</p><p><b>${next.time} · ${nice(next.date)}</b></p><p>${esc(next.from)} → ${esc(next.to)}</p></div>`:''}
+ <button class="primary" data-new>＋ ĐẶT XE</button>
+ <div class="tiles">
+ <button data-go="mine">${icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>')}Lịch đã đặt${list.length?`<span class="badge">${list.length}</span>`:''}</button>
+ <button data-big aria-pressed="${big}">${icon('<path d="M3 19 9 5l6 14M5.5 14h7M17 10h5M19.5 7.5v5"/>')}${big?'Chữ thường':'Chữ to hơn'}</button>
+ </div>
+ <button data-go="driver">Dành cho tài xế: xem lịch chạy</button>
+ <div class="card"><h2>Cách đặt xe</h2><p>1. Chạm “Đặt xe”.<br>2. Chọn ngày và giờ.<br>3. Nhập nơi đón, nơi đến, rồi chạm “Xác nhận”.</p></div>
+ <p class="muted">Bản dùng thử: lịch chỉ lưu trên máy này, chưa gửi đến nhà xe.</p>`;
+}
+
+function book(){
+ const y=month.getFullYear(),m=month.getMonth(),t=today();
+ let c=['T2','T3','T4','T5','T6','T7','CN'].map(x=>`<span class="muted">${x}</span>`).join('');
+ c+='<span></span>'.repeat((new Date(y,m,1).getDay()+6)%7);
+ for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const d=new Date(y,m,i),k=iso(d);
+  c+=`<button data-pick="${k}" ${d<t?'disabled':''} aria-pressed="${f.date===k}">${i}</button>`}
+ let h='';
+ for(let n=5*60;n<=21*60;n+=30){const k=pad(n/60|0)+':'+pad(n%60);
+  h+=`<button data-time="${k}" ${f.date&&at(f.date,k)<=new Date()?'disabled':''} aria-pressed="${f.time===k}">${k}</button>`}
+ const field=(id,lb,extra='')=>`<label for="${id}">${lb}</label><input id="${id}" value="${esc(f[id])}" ${extra}>`;
+ const chips=id=>`<div class="chips">${['Nhà','Bệnh viện','Chợ','Bến xe'].map(x=>`<button data-set="${id}" data-val="${x}">${x}</button>`).join('')}</div>`;
+ return `${back()}<h1>Đặt xe</h1>
+ <section class="card"><h2>1. Chọn ngày</h2>
+ <div class="nav"><button data-month="-1" aria-label="Tháng trước" ${y===t.getFullYear()&&m===t.getMonth()?'disabled':''}>‹</button><b>Tháng ${m+1}, ${y}</b><button data-month="1" aria-label="Tháng sau">›</button></div>
+ <div class="cal">${c}</div></section>
+ <section class="card"><h2>2. Chọn giờ đón</h2><div class="grid">${h}</div></section>
+ <section class="card"><h2>3. Đi đâu?</h2>${field('from','Nơi đón')}${chips('from')}${field('to','Nơi đến')}${chips('to')}
+ ${field('name','Tên người đi','autocomplete="name"')}${field('phone','Số điện thoại','type="tel" inputmode="tel" autocomplete="tel"')}</section>
+ <section class="card"><h2>4. Nhắc trước bao lâu?</h2><div class="grid">${REM.map(r=>`<button data-rem="${r[0]}" aria-pressed="${f.rem===r[0]}">${r[1]}</button>`).join('')}</div></section>
+ <p><b>${f.date?nice(f.date):'Chưa chọn ngày'} · ${f.time||'chưa chọn giờ'}</b></p>
+ <p class="err" role="alert">${err}</p>
+ <button class="primary" data-ok>✓ Xác nhận đặt xe</button>`;
+}
+
+function gcal(b){
+ const fmt=d=>iso(d).replace(/-/g,'')+'T'+pad(d.getHours())+pad(d.getMinutes())+'00';
+ const s=at(b.date,b.time),e=new Date(+s+36e5);
+ return 'https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:'Đi xe: '+b.from+' → '+b.to,dates:fmt(s)+'/'+fmt(e),ctz:'Asia/Ho_Chi_Minh',details:'Nhắc trước '+remText(b.rem)});
+}
+const info=b=>`<p><b>${b.time} · ${nice(b.date)}</b></p><p>Đón: ${esc(b.from)}<br>Đến: ${esc(b.to)}<br>${esc(b.name)} · ${esc(b.phone)}<br><span class="muted">Nhắc trước ${remText(b.rem)}</span></p>`;
+const cal=b=>`<a class="btn" href="${gcal(b)}" target="_blank" rel="noopener">Thêm vào Google Lịch</a>`;
+
+function success(){return `<h1>✓ Đã lưu lịch xe</h1><div class="card stack">${info(done)}${cal(done)}<p class="muted">Để điện thoại báo chuông, hãy lưu vào Google Lịch và đặt thông báo trước ${remText(done.rem)}.</p></div><button class="primary" data-go="home">Xong</button>`}
+
+function mine(){return `${back()}<h1>Lịch đã đặt</h1>${list.length?list.map(b=>`<div class="card stack">${info(b)}${cal(b)}${asking===b.id?`<p>Bạn chắc chắn muốn hủy chuyến này?</p><button class="danger" data-del="${b.id}">Có, hủy chuyến</button><button data-ask="">Không, giữ lại</button>`:`<button class="danger" data-ask="${b.id}">Hủy chuyến</button>`}</div>`).join(''):'<p class="card">Chưa có chuyến nào.</p><button class="primary" data-new>＋ Đặt xe</button>'}`}
+
+// Chuyến mẫu, chỉ hiện khi máy chưa có chuyến nào
+function samples(mon){return [[0,'07:00','Nhà','Bệnh viện','Bác Ví Dụ A'],[2,'09:30','Chợ','Nhà','Cô Ví Dụ B'],[4,'14:00','Nhà','Bến xe','Chú Ví Dụ C']].map((x,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+x[0]);return {id:-1-i,date:iso(d),time:x[1],from:x[2],to:x[3],name:x[4],phone:'(số ví dụ)',rem:30}})}
+function driver(){
+ const t=today(),mon=new Date(t);mon.setDate(t.getDate()-(t.getDay()+6)%7+week*7);
+ const days=[...Array(7)].map((_,i)=>{const d=new Date(mon);d.setDate(mon.getDate()+i);return d});
+ const demo=!list.length,all=demo?samples(mon):list;
+ const trips=all.filter(b=>b.date>=iso(days[0])&&b.date<=iso(days[6]));
+ const hours=trips.map(b=>+b.time.slice(0,2));
+ let rows='';
+ for(let h=Math.min(6,...hours);h<=Math.max(18,...hours);h++){
+  rows+=`<tr><th scope="row">${pad(h)}:00</th>${days.map(d=>`<td>${trips.filter(b=>b.date===iso(d)&&+b.time.slice(0,2)===h).map(b=>`<button data-sel="${b.id}" aria-pressed="${sel===b.id}"><b>${b.time}</b><br>${esc(b.name)}<br>${esc(b.from)} → ${esc(b.to)}</button>`).join('')}</td>`).join('')}</tr>`}
+ const b=trips.find(x=>x.id===sel),short=d=>d.getDate()+'/'+(d.getMonth()+1);
+ return `${back()}<h1>Lịch chạy xe</h1>
+ <div class="nav"><button data-week="-1" aria-label="Tuần trước">‹</button><b>${short(days[0])} – ${short(days[6])}</b><button data-week="1" aria-label="Tuần sau">›</button></div>
+ <button data-week="0">Hôm nay</button>
+ <p class="muted">${demo?'Đang hiện chuyến VÍ DỤ. ':''}${trips.length} chuyến trong tuần. Chạm vào chuyến để xem đủ thông tin.</p>
+ ${b?`<div class="card" role="status">${info(b)}</div>`:''}
+ <div class="scroll"><table><thead><tr><th>Giờ</th>${days.map(d=>`<th class="${iso(d)===iso(t)?'now':''}">${DOW[d.getDay()]}<br>${short(d)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function render(){
+ $app.className=view==='driver'?'wide':'';
+ document.documentElement.classList.toggle('big',big);
+ $app.innerHTML={home,book,success,mine,driver}[view]();
+}
+
+$app.addEventListener('input',e=>{if(e.target.id in f)f[e.target.id]=e.target.value});
+$app.addEventListener('click',e=>{
+ const el=e.target.closest('button');if(!el)return;const d=el.dataset;
+ if(d.go)return go(d.go);
+ if('new' in d){f=blank();month=today();return go('book')}
+ if(d.day){f=blank();f.date=d.day;month=at(d.day,'00:00');return go('book')}
+ if('big' in d){big=!big;save()}
+ if(d.month)month=new Date(month.getFullYear(),month.getMonth()+ +d.month,1);
+ if(d.pick){f.date=d.pick;if(f.time&&at(f.date,f.time)<=new Date())f.time=''}
+ if(d.time)f.time=d.time;
+ if(d.set)f[d.set]=d.val;
+ if(d.rem)f.rem=+d.rem;
+ if(d.week){week=d.week==='0'?0:week+ +d.week;sel=null}
+ if(d.sel){sel=+d.sel;render();return $app.querySelector('[role=status]').scrollIntoView({block:'nearest'})}
+ if('ask' in d)asking=d.ask?+d.ask:null;
+ if(d.del){list=list.filter(b=>b.id!==+d.del);asking=null;save()}
+ if('ok' in d){
+  const miss=[['date','ngày'],['time','giờ'],['from','nơi đón'],['to','nơi đến'],['name','tên'],['phone','số điện thoại']].filter(k=>!f[k[0]].trim()).map(k=>k[1]);
+  if(miss.length)err='Còn thiếu: '+miss.join(', ')+'.';
+  else if(at(f.date,f.time)<=new Date())err='Giờ này đã qua. Hãy chọn giờ khác.';
+  else if(f.phone.replace(/\D/g,'').length<9)err='Số điện thoại chưa đủ số. Hãy kiểm tra lại.';
+  else{done={...f,id:Date.now()};list.push(done);list.sort((a,b)=>at(a.date,a.time)-at(b.date,b.time));save();return go('success')}
+ }
+ render();
+});
+// Nhắc trong trang (chỉ khi trang đang mở)
+setInterval(()=>{const n=Date.now();for(const b of list){const s=+at(b.date,b.time);
+ if(!b.told&&n>=s-b.rem*6e4&&n<s){b.told=true;save();const a=document.createElement('div');a.className='card';a.setAttribute('role','alert');a.style.borderColor='#ffd54a';a.innerHTML='<b>🔔 Sắp đến giờ đi xe</b>'+info(b);$app.prepend(a)}}},15000);
+render();
+</script>
+</body>
+</html>
